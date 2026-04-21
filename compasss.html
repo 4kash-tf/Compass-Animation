@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Compass — Mouse Tracker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f5f4f0;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    .compass-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+      padding: 2.5rem 1rem;
+    }
+
+    .compass-label {
+      font-size: 13px;
+      color: #888;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .compass-outer {
+      position: relative;
+      width: 280px;
+      height: 280px;
+      border-radius: 50%;
+      background: #fff;
+      border: 1px solid #ccc;
+      box-shadow: 0 0 0 8px #eee, 0 0 0 9px #ccc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .compass-face {
+      position: relative;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      background: #f9f8f5;
+      border: 0.5px solid #ddd;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cardinal {
+      position: absolute;
+      font-size: 13px;
+      font-weight: 500;
+      color: #888;
+      pointer-events: none;
+      user-select: none;
+    }
+    .cardinal.north { top: 10px; left: 50%; transform: translateX(-50%); color: #ff4000; }
+    .cardinal.south { bottom: 10px; left: 50%; transform: translateX(-50%); }
+    .cardinal.east  { right: 10px; top: 50%; transform: translateY(-50%); }
+    .cardinal.west  { left: 10px; top: 50%; transform: translateY(-50%); }
+
+    .tick-ring {
+      position: absolute;
+      width: 100%; height: 100%;
+      top: 0; left: 0;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .needle-container {
+      position: absolute;
+      width: 100%; height: 100%;
+      top: 0; left: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .needle {
+      position: relative;
+      width: 10px;
+      height: 160px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .needle-north {
+      width: 0; height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-bottom: 88px solid #D85A30;
+    }
+
+    .needle-south {
+      width: 0; height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 72px solid #aaa;
+    }
+
+    .needle-cap {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid #999;
+      z-index: 2;
+    }
+
+    .angle-display {
+      font-size: 13px;
+      color: #888;
+      min-width: 80px;
+      text-align: center;
+    }
+
+    .angle-val {
+      color: #222;
+      font-weight: 500;
+    }
+
+    /* Dark mode */
+    @media (prefers-color-scheme: dark) {
+      body { background: #1a1a18; }
+      .compass-outer { background: #2a2a28; border-color: #444; box-shadow: 0 0 0 8px #222, 0 0 0 9px #444; }
+      .compass-face { background: #232320; border-color: #333; }
+      .cardinal { color: #ffffff; }
+      .cardinal.north { color: #ff0000; }
+      .needle-cap { background: #2a2a28; border-color: #666; }
+      .needle-south { border-top-color: #b2b29f; }
+      .angle-display { color: #666; }
+      .angle-val { color: #ddd; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="compass-wrap">
+  
+  <div class="compass-outer">
+    <div class="compass-face" id="compassFace">
+
+      <!-- Tick marks drawn by JS -->
+      <svg class="tick-ring" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg" id="ticks"></svg>
+
+      <span class="cardinal north">N</span>
+      <span class="cardinal south">S</span>
+      <span class="cardinal east">E</span>
+      <span class="cardinal west">W</span>
+
+      <div class="needle-container" id="needleContainer">
+        <div class="needle">
+          <div class="needle-north"></div>
+          <div class="needle-south"></div>
+        </div>
+        <div class="needle-cap"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="angle-display">
+    Bearing: <span class="angle-val" id="angleTxt">0°</span>
+  </div>
+</div>
+
+<script>
+  const nc        = document.getElementById('needleContainer');
+  const angleTxt  = document.getElementById('angleTxt');
+  const face      = document.getElementById('compassFace');
+  const tickSvg   = document.getElementById('ticks');
+
+  /* ── Draw tick marks ── */
+  const cx = 120, cy = 120, r = 108;
+  let ticks = '';
+  for (let i = 0; i < 72; i++) {
+    const deg = i * 5;
+    const rad = (deg - 90) * Math.PI / 180;
+    const isMajor = deg % 45 === 0;
+    const isMed   = deg % 15 === 0;
+    const len     = isMajor ? 12 : isMed ? 8 : 5;
+    const x1 = cx + r * Math.cos(rad);
+    const y1 = cy + r * Math.sin(rad);
+    const x2 = cx + (r - len) * Math.cos(rad);
+    const y2 = cy + (r - len) * Math.sin(rad);
+    const stroke = isMajor ? '#999' : '#ccc';
+    const sw     = isMajor ? 1.5 : 0.75;
+    ticks += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  }
+  tickSvg.innerHTML = ticks;
+
+  /* ── Smooth rotation via rAF ── */
+  let currentAngle = 0;
+  let targetAngle  = 0;
+
+  function lerp(a, b, t) {
+    let diff = b - a;
+    while (diff >  180) diff -= 360;
+    while (diff < -180) diff += 360;
+    return a + diff * t;
+  }
+
+  (function animate() {
+    currentAngle = lerp(currentAngle, targetAngle, 0.12);
+    nc.style.transform = `rotate(${currentAngle.toFixed(2)}deg)`;
+    const display = ((currentAngle % 360) + 360) % 360;
+    angleTxt.textContent = Math.round(display) + '°';
+    requestAnimationFrame(animate);
+  })();
+
+  /* ── Track pointer ── */
+  function updateTarget(clientX, clientY) {
+    const rect  = face.getBoundingClientRect();
+    const faceCX = rect.left + rect.width  / 2;
+    const faceCY = rect.top  + rect.height / 2;
+    const dx = clientX - faceCX;
+    const dy = clientY - faceCY;
+    targetAngle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+  }
+
+  document.addEventListener('mousemove', e => updateTarget(e.clientX, e.clientY));
+  document.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    updateTarget(t.clientX, t.clientY);
+  }, { passive: true });
+</script>
+
+</body>
+</html>
